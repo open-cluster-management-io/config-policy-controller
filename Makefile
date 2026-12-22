@@ -35,6 +35,11 @@ COVERAGE_E2E_OUT ?= coverage_e2e_basic.out
 IMG ?= $(CONTROLLER_NAME)
 REGISTRY ?= quay.io/open-cluster-management
 TAG ?= latest
+# Only amd64 and arm64 select a target platform. Any other value, including an
+# unrelated PLATFORM from the environment, builds for the host.
+ifeq ($(filter amd64 arm64,$(PLATFORM)),)
+  override PLATFORM :=
+endif
 IMAGE_NAME_AND_VERSION ?= $(REGISTRY)/$(IMG)
 
 # Fix sed issues on mac by using GSED
@@ -90,7 +95,7 @@ build-cmd: manifests
 
 .PHONY: build-images
 build-images:
-	@docker build -t ${IMAGE_NAME_AND_VERSION} -f build/Dockerfile .
+	@docker build $(if $(PLATFORM),--platform linux/$(PLATFORM),) -t ${IMAGE_NAME_AND_VERSION} -f build/Dockerfile .
 	@docker tag ${IMAGE_NAME_AND_VERSION} $(REGISTRY)/$(IMG):$(TAG)
 
 # Deploy controller in the configured Kubernetes cluster in ~/.kube/config
