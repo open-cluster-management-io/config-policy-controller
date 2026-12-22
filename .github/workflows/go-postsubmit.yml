@@ -5,16 +5,56 @@ on:
     branches:
       - main
 
+concurrency:
+  group: postsubmit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: quay.io/open-cluster-management/config-policy-controller
+
 jobs:
-  verify:
-    name: images
-    runs-on: ubuntu-latest
+  image:
+    name: Build and push ${{ matrix.arch }} image
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - name: checkout code
         uses: actions/checkout@v7
+
       - name: images
+        env:
+          PLATFORM: ${{ matrix.arch }}
+          TAG: latest-${{ matrix.arch }}
         run: make build-images
+
       - name: push
+        env:
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          DOCKER_USER: ${{ secrets.DOCKER_USER }}
         run: |
-          echo ${{ secrets.DOCKER_PASSWORD }} | docker login quay.io --username ${{ secrets.DOCKER_USER }} --password-stdin
-          docker push quay.io/open-cluster-management/config-policy-controller:latest
+          echo "${DOCKER_PASSWORD}" | docker login quay.io --username "${DOCKER_USER}" --password-stdin
+          docker push "${IMAGE}:latest-${{ matrix.arch }}"
+
+  manifest:
+    name: Publish multi-arch manifest
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish multi-arch manifest
+        env:
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          DOCKER_USER: ${{ secrets.DOCKER_USER }}
+        run: |
+          echo "${DOCKER_PASSWORD}" | docker login quay.io --username "${DOCKER_USER}" --password-stdin
+          docker manifest create "${IMAGE}:latest" "${IMAGE}:latest-amd64" "${IMAGE}:latest-arm64"
+          docker manifest annotate "${IMAGE}:latest" "${IMAGE}:latest-amd64" --os linux --arch amd64
+          docker manifest annotate "${IMAGE}:latest" "${IMAGE}:latest-arm64" --os linux --arch arm64 --variant v8
+          docker manifest push "${IMAGE}:latest"
+          docker manifest inspect "${IMAGE}:latest"
